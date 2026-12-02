@@ -16,7 +16,7 @@ from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-import tiny_cliff  # noqa: E402
+import maps.tiny_cliff as tiny_cliff  # noqa: E402
 
 RESULTS = ROOT / "results"
 FIGURES = ROOT / "slides" / "figures"

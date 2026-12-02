@@ -8,10 +8,10 @@ Usage:
 import sys
 import time
 
-import gymnasium as gym
 import numpy as np
 
 from cliff_walking import ACTION_ARROWS, N_COLS, N_ROWS, run
+from maps.gym_cliff import grid as gym_grid
 
 
 def print_q_table(q):
@@ -54,12 +54,12 @@ def print_q_table(q):
 algorithm = sys.argv[1] if len(sys.argv) > 1 else "q_learning"
 
 for episodes in [1, 10, 50, 500]:
-    _, q = run(algorithm, episodes=episodes, seed=0)
+    _, q, _ = run(algorithm, episodes=episodes, seed=0)
     print(f"\n{algorithm}: after {episodes} episodes of training")
     print_q_table(q)
 
     # The greedy policy can loop forever early in training, so cap the episode at 30 steps.
-    env = gym.make("CliffWalking-v1", render_mode="human", max_episode_steps=30)
+    env = gym_grid.make_env(render_mode="human", max_episode_steps=30)
     state, _ = env.reset()
     total, done, truncated = 0, False, False
     while not done:

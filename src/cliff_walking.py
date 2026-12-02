@@ -5,17 +5,53 @@ Reproduces the comparison in Sutton & Barto, Example 6.6 / Figure 6.4.
 Usage:
     python src/cliff_walking.py                  # core reproduction (epsilon = 0.1)
     python src/cliff_walking.py --epsilons 0 0.05 0.1 0.2   # extension sweep
+    python src/cliff_walking.py --map jagged_cliff          # same protocol, maps/jagged_cliff.py
+
+Each run writes results/<timestamp>_<map>/ and points results/latest at it.
+Filenames sort by ε (eps00, eps05, eps10, …) then by figure (1 curves, 2 paths, 3 policy).
 """
 
 import argparse
+import importlib
+from datetime import datetime
 from pathlib import Path
 
-import gymnasium as gym
 import numpy as np
 
-N_ROWS, N_COLS = 4, 12
+from maps.gym_cliff import grid as GYM_GRID
+
+N_ROWS, N_COLS = GYM_GRID.rows, GYM_GRID.cols
 ACTION_ARROWS = ["↑", "→", "↓", "←"]
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
+
+# Sort key: epsilon (hundredths, zero-padded) then figure order.
+_ARTIFACTS = {
+    "learning_curves": (1, "png"),
+    "paths": (2, "png"),
+    "policy_evolution": (3, "png"),
+    "q_history": (4, "npz"),
+    "rewards": (5, "npz"),
+}
+
+
+def eps_code(epsilon):
+    return f"eps{int(round(epsilon * 100)):02d}"
+
+
+def artifact_name(epsilon, kind):
+    seq, ext = _ARTIFACTS[kind]
+    return f"{eps_code(epsilon)}_{seq}_{kind}.{ext}"
+
+
+def new_run_dir(map_slug):
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    run_dir = RESULTS_DIR / f"{stamp}_{map_slug}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    latest = RESULTS_DIR / "latest"
+    if latest.is_symlink() or latest.exists():
+        latest.unlink()
+    latest.symlink_to(run_dir.name, target_is_directory=True)
+    return run_dir
 
 
 def epsilon_greedy(q_row, epsilon, rng):
@@ -42,9 +78,10 @@ def epsilon_greedy(q_row, epsilon, rng):
 
 
 def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
-        max_steps=1000, record_q=False):
+        max_steps=1000, record_q=False, env_fn=None):
     """Train one agent. Returns (rewards, final Q-table, Q after each episode or None)."""
-    env = gym.make("CliffWalking-v1", max_episode_steps=max_steps)
+    env = env_fn() if env_fn is not None else GYM_GRID.make_env(
+        max_episode_steps=max_steps)
     rng = np.random.default_rng(seed)
     # line belowbuilds the Q-table: 48 rows (states) by 4 columns (actions).
     # Every Q(s, a) starts at 0, then training fills it in.
@@ -82,6 +119,11 @@ def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
     return episode_rewards, q, q_history
 
 
+def load_grid(module_name):
+    name = module_name.removeprefix("maps.")
+    return importlib.import_module(f"maps.{name}").grid
+
+
 def main():
     from plots import plot_learning_curves, plot_paths, plot_policy_evolution
 
@@ -90,14 +132,24 @@ def main():
     parser.add_argument("--seeds", type=int, default=50)
     parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--epsilons", type=float, nargs="+", default=[0.1])
+    parser.add_argument("--map", default="gym_cliff",
+                        help="maps/ module (gym_cliff, tiny_cliff, tiny_cliff4, jagged_cliff, jagged_both, knife_edge)")
     args = parser.parse_args()
     RESULTS_DIR.mkdir(exist_ok=True)
+
+    grid = load_grid(args.map)
+    map_label = "CliffWalking" if args.map == "gym_cliff" else args.map
+    run_dir = new_run_dir(args.map)
+    print(f"writing {run_dir}")
+
+    def env_fn():
+        return grid.make_env()
 
     for epsilon in args.epsilons:
         curves, q_tables, q_histories = {}, {}, {}
         for algorithm, label in [("sarsa", "SARSA"), ("q_learning", "Q-learning")]:
             runs = [run(algorithm, args.episodes, args.alpha, epsilon=epsilon, seed=s,
-                        record_q=(s == 0))
+                        record_q=(s == 0), env_fn=env_fn)
                     for s in range(args.seeds)]
             curves[label] = np.array([r for r, _, _ in runs])
             q_tables[label] = runs[0][1]
@@ -105,13 +157,15 @@ def main():
             last = curves[label][:, -100:].mean()
             print(f"eps={epsilon:<5} {label:<11} mean reward, last 100 episodes: {last:7.1f}")
 
-        tag = f"eps{epsilon:g}"
-        np.savez(RESULTS_DIR / f"rewards_{tag}.npz", **curves)
-        np.savez(RESULTS_DIR / f"q_history_{tag}.npz", **q_histories)
-        plot_learning_curves(curves, f"CliffWalking, ε = {epsilon:g}, α = {args.alpha:g}, "
-                             f"{args.seeds} seeds", f"learning_curves_{tag}.png")
-        plot_paths(q_tables, f"paths_{tag}.png", epsilon=epsilon)
-        plot_policy_evolution(q_histories, f"policy_evolution_{tag}.png")
+        np.savez(run_dir / artifact_name(epsilon, "rewards"), **curves)
+        np.savez(run_dir / artifact_name(epsilon, "q_history"), **q_histories)
+        plot_learning_curves(curves, f"{map_label}, ε = {epsilon:g}, α = {args.alpha:g}, "
+                             f"{args.seeds} seeds",
+                             run_dir / artifact_name(epsilon, "learning_curves"))
+        plot_paths(q_tables, run_dir / artifact_name(epsilon, "paths"),
+                   epsilon=epsilon, env_fn=env_fn, spec=grid)
+        plot_policy_evolution(q_histories, run_dir / artifact_name(epsilon, "policy_evolution"),
+                              spec=grid)
 
 
 if __name__ == "__main__":

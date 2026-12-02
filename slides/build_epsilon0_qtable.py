@@ -17,7 +17,7 @@ from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-import tiny_cliff as g  # noqa: E402
+import maps.tiny_cliff as g  # noqa: E402
 
 FIGURES = ROOT / "slides" / "figures"
 OUT = ROOT / "slides" / "epsilon0_qtable.pptx"

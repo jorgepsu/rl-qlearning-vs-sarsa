@@ -46,10 +46,37 @@ EXPECTED_PATHS = {
 }
 
 
+def cliffwalking_dir():
+    runs = sorted(
+        p for p in RESULTS.iterdir()
+        if p.is_dir() and (
+            p.name.endswith("_gym_cliff") or p.name.endswith("_cliffwalking")
+        )
+    )
+    return runs[-1] if runs else RESULTS
+
+
+def result_file(eps, kind, ext=None):
+    seq = {
+        "learning_curves": 1,
+        "paths": 2,
+        "policy_evolution": 3,
+        "q_history": 4,
+        "rewards": 5,
+    }[kind]
+    if ext is None:
+        ext = "npz" if kind in ("rewards", "q_history") else "png"
+    padded = f"eps{int(round(eps * 100)):02d}"
+    new = cliffwalking_dir() / f"{padded}_{seq}_{kind}.{ext}"
+    if new.exists():
+        return new
+    return RESULTS / f"{kind}_eps{eps:g}.{ext}"
+
+
 def load_stats():
     rows = []
     for eps in EPSILONS:
-        data = np.load(RESULTS / f"rewards_eps{eps:g}.npz")
+        data = np.load(result_file(eps, "rewards"))
         sarsa = float(data["SARSA"][:, -100:].mean())
         q = float(data["Q-learning"][:, -100:].mean())
         rows.append((eps, sarsa, q, sarsa - q))
@@ -202,14 +229,14 @@ def draw_summary_chart(stats, filename):
     plt.close(fig)
 
 
-def add_result_plots(slide, tag, note):
+def add_result_plots(slide, eps, note):
     add_text(slide, 0.6, 6.85, 12.1, 0.45, [(note, {"size": 15})])
     slide.shapes.add_picture(
-        str(RESULTS / f"learning_curves_{tag}.png"),
+        str(result_file(eps, "learning_curves")),
         Inches(0.35), Inches(1.55), width=Inches(6.7),
     )
     slide.shapes.add_picture(
-        str(RESULTS / f"paths_{tag}.png"),
+        str(result_file(eps, "paths")),
         Inches(7.15), Inches(1.55), width=Inches(5.8),
     )
 
@@ -304,11 +331,11 @@ def main():
          {"size": 18, "bold": True}),
     ])
     slide.shapes.add_picture(
-        str(RESULTS / "learning_curves_eps0.1.png"),
+        str(result_file(0.1, "learning_curves")),
         Inches(0.35), Inches(1.5), width=Inches(6.5),
     )
     slide.shapes.add_picture(
-        str(RESULTS / "paths_eps0.1.png"),
+        str(result_file(0.1, "paths")),
         Inches(7.0), Inches(1.5), width=Inches(5.9),
     )
     add_table(
@@ -345,14 +372,13 @@ def main():
 
     for eps in SWEEP_SLIDES:
         _, sarsa, q, gap = by_eps[eps]
-        tag = f"eps{eps:g}"
         extra = "  ·  no exploration" if eps == 0 else ""
         slide = new_slide(prs, f"ε = {eps:g}{extra}")
         add_text(slide, 0.6, 1.05, 12.1, 0.5, [
             (f"Last 100 episodes:  SARSA {fmt(sarsa)}    Q-learning {fmt(q)}    gap {fmt(gap)}",
              {"size": 18, "bold": True}),
         ])
-        add_result_plots(slide, tag, PATH_NOTES[eps])
+        add_result_plots(slide, eps, PATH_NOTES[eps])
         if eps == 0:
             slide = new_slide(prs, "ε = 0: why the cliff-edge action wins")
             add_text(slide, 0.6, 1.15, 6.5, 5.9, [
