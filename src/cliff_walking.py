@@ -6,8 +6,10 @@ Usage:
     python src/cliff_walking.py                  # core reproduction (epsilon = 0.1)
     python src/cliff_walking.py --epsilons 0 0.05 0.1 0.2   # extension sweep
     python src/cliff_walking.py --map jagged_cliff          # same protocol, maps/jagged_cliff.py
+    python src/cliff_walking.py --algorithm sarsa --epsilons 0.1 --run-dir results/run
+    python src/cliff_walking.py --plot-only --run-dir results/run --map knife_edge --epsilons 0 0.1
 
-Each run writes results/<timestamp>_<map>/ and points results/latest at it.
+    Each run writes results/<timestamp>_<map>/ and points results/latest at it.
 Filenames sort by ε (eps00, eps05, eps10, …) then by figure (1 curves, 2 paths, 3 policy).
 """
 
@@ -32,6 +34,7 @@ _ARTIFACTS = {
     "q_history": (4, "npz"),
     "rewards": (5, "npz"),
 }
+ALGORITHMS = [("sarsa", "SARSA"), ("q_learning", "Q-learning")]
 
 
 def eps_code(epsilon):
@@ -41,6 +44,10 @@ def eps_code(epsilon):
 def artifact_name(epsilon, kind):
     seq, ext = _ARTIFACTS[kind]
     return f"{eps_code(epsilon)}_{seq}_{kind}.{ext}"
+
+
+def partial_path(run_dir, epsilon, algorithm):
+    return Path(run_dir) / f"{eps_code(epsilon)}_{algorithm}.npz"
 
 
 def new_run_dir(map_slug):
@@ -124,14 +131,50 @@ def load_grid(module_name):
     return importlib.import_module(f"maps.{name}").grid
 
 
-def main():
+def train_algorithm(algorithm, label, epsilon, args, env_fn):
+    runs = [run(algorithm, args.episodes, args.alpha, epsilon=epsilon, seed=s,
+                record_q=(s == 0), env_fn=env_fn)
+            for s in range(args.seeds)]
+    rewards = np.array([r for r, _, _ in runs])
+    last = rewards[:, -100:].mean()
+    print(f"eps={epsilon:<5} {label:<11} mean reward, last 100 episodes: {last:7.1f}",
+          flush=True)
+    return rewards, runs[0][1], runs[0][2]
+
+
+def write_plots(run_dir, epsilon, curves, q_tables, q_histories, map_label, args, env_fn, grid):
     from plots import plot_learning_curves, plot_paths, plot_policy_evolution
+
+    np.savez(run_dir / artifact_name(epsilon, "rewards"), **curves)
+    np.savez(run_dir / artifact_name(epsilon, "q_history"), **q_histories)
+    plot_learning_curves(curves, f"{map_label}, ε = {epsilon:g}, α = {args.alpha:g}, "
+                         f"{args.seeds} seeds",
+                         run_dir / artifact_name(epsilon, "learning_curves"))
+    plot_paths(q_tables, run_dir / artifact_name(epsilon, "paths"),
+               epsilon=epsilon, env_fn=env_fn, spec=grid)
+    plot_policy_evolution(q_histories, run_dir / artifact_name(epsilon, "policy_evolution"),
+                          spec=grid)
+
+
+def selected_algorithms(name):
+    if name == "both":
+        return list(ALGORITHMS)
+    return [pair for pair in ALGORITHMS if pair[0] == name]
+
+
+def main():
+    import matplotlib
+    matplotlib.use("Agg")
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--episodes", type=int, default=500)
     parser.add_argument("--seeds", type=int, default=50)
     parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--epsilons", type=float, nargs="+", default=[0.1])
+    parser.add_argument("--algorithm", choices=["sarsa", "q_learning", "both"], default="both")
+    parser.add_argument("--run-dir", type=Path, default=None)
+    parser.add_argument("--plot-only", action="store_true",
+                        help="Merge per-algorithm npz files in --run-dir and write plots.")
     parser.add_argument("--map", default="gym_cliff",
                         help="maps/ module (gym_cliff, tiny_cliff, tiny_cliff4, jagged_cliff, jagged_both, knife_edge)")
     args = parser.parse_args()
@@ -139,33 +182,41 @@ def main():
 
     grid = load_grid(args.map)
     map_label = "CliffWalking" if args.map == "gym_cliff" else args.map
-    run_dir = new_run_dir(args.map)
-    print(f"writing {run_dir}")
+    run_dir = Path(args.run_dir) if args.run_dir else new_run_dir(args.map)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    print(f"writing {run_dir}", flush=True)
 
     def env_fn():
         return grid.make_env()
 
+    if args.plot_only:
+        for epsilon in args.epsilons:
+            curves, q_tables, q_histories = {}, {}, {}
+            for algorithm, label in ALGORITHMS:
+                path = partial_path(run_dir, epsilon, algorithm)
+                data = np.load(path)
+                curves[label] = data["rewards"]
+                q_tables[label] = data["q"]
+                q_histories[label] = data["q_history"]
+            write_plots(run_dir, epsilon, curves, q_tables, q_histories,
+                        map_label, args, env_fn, grid)
+        return
+
+    algos = selected_algorithms(args.algorithm)
     for epsilon in args.epsilons:
         curves, q_tables, q_histories = {}, {}, {}
-        for algorithm, label in [("sarsa", "SARSA"), ("q_learning", "Q-learning")]:
-            runs = [run(algorithm, args.episodes, args.alpha, epsilon=epsilon, seed=s,
-                        record_q=(s == 0), env_fn=env_fn)
-                    for s in range(args.seeds)]
-            curves[label] = np.array([r for r, _, _ in runs])
-            q_tables[label] = runs[0][1]
-            q_histories[label] = runs[0][2]
-            last = curves[label][:, -100:].mean()
-            print(f"eps={epsilon:<5} {label:<11} mean reward, last 100 episodes: {last:7.1f}")
-
-        np.savez(run_dir / artifact_name(epsilon, "rewards"), **curves)
-        np.savez(run_dir / artifact_name(epsilon, "q_history"), **q_histories)
-        plot_learning_curves(curves, f"{map_label}, ε = {epsilon:g}, α = {args.alpha:g}, "
-                             f"{args.seeds} seeds",
-                             run_dir / artifact_name(epsilon, "learning_curves"))
-        plot_paths(q_tables, run_dir / artifact_name(epsilon, "paths"),
-                   epsilon=epsilon, env_fn=env_fn, spec=grid)
-        plot_policy_evolution(q_histories, run_dir / artifact_name(epsilon, "policy_evolution"),
-                              spec=grid)
+        for algorithm, label in algos:
+            rewards, q, q_history = train_algorithm(algorithm, label, epsilon, args, env_fn)
+            if args.algorithm == "both":
+                curves[label] = rewards
+                q_tables[label] = q
+                q_histories[label] = q_history
+            else:
+                np.savez(partial_path(run_dir, epsilon, algorithm),
+                         rewards=rewards, q=q, q_history=q_history)
+        if args.algorithm == "both":
+            write_plots(run_dir, epsilon, curves, q_tables, q_histories,
+                        map_label, args, env_fn, grid)
 
 
 if __name__ == "__main__":
