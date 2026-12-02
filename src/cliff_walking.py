@@ -11,7 +11,6 @@ import argparse
 from pathlib import Path
 
 import gymnasium as gym
-import matplotlib.pyplot as plt
 import numpy as np
 
 N_ROWS, N_COLS = 4, 12
@@ -20,18 +19,38 @@ RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 
 
 def epsilon_greedy(q_row, epsilon, rng):
+    """Pick an action for one state.
+
+    With probability epsilon, return a random action. Otherwise return the
+    action with the highest Q-value in q_row (random among ties).
+
+    Args:
+        q_row: Q-values for the current state (one row of the Q-table).
+            This row corresponds to one square on the grid.
+            The length of the row is the number of actions.
+        epsilon: probability of taking a random action.
+        rng: NumPy random generator used for the explore/exploit choice
+            and for breaking ties.
+
+    Returns:
+        Integer action index: 0 up, 1 right, 2 down, 3 left.
+    """
     if rng.random() < epsilon:
         return int(rng.integers(len(q_row)))
     best = np.flatnonzero(q_row == q_row.max())
     return int(rng.choice(best))
 
 
-def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0, max_steps=1000):
-    """Train one agent. Returns (sum of rewards per episode, final Q-table)."""
+def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
+        max_steps=1000, record_q=False):
+    """Train one agent. Returns (rewards, final Q-table, Q after each episode or None)."""
     env = gym.make("CliffWalking-v1", max_episode_steps=max_steps)
     rng = np.random.default_rng(seed)
+    # line belowbuilds the Q-table: 48 rows (states) by 4 columns (actions).
+    # Every Q(s, a) starts at 0, then training fills it in.
     q = np.zeros((env.observation_space.n, env.action_space.n))
     episode_rewards = np.zeros(episodes)
+    q_history = np.zeros((episodes, *q.shape), dtype=np.float32) if record_q else None
 
     for ep in range(episodes):
         state, _ = env.reset(seed=seed * 10_000 + ep)
@@ -56,71 +75,16 @@ def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0, max_
             state, action = next_state, next_action
             done = terminated or truncated
         episode_rewards[ep] = total
+        if q_history is not None:
+            q_history[ep] = q
 
     env.close()
-    return episode_rewards, q
-
-
-def greedy_path(q, max_steps=100):
-    """Follow the greedy policy from the start cell; returns the visited cells."""
-    row, col = N_ROWS - 1, 0
-    path = [(row, col)]
-    moves = [(-1, 0), (0, 1), (1, 0), (0, -1)]
-    for _ in range(max_steps):
-        a = int(np.argmax(q[row * N_COLS + col]))
-        row = min(max(row + moves[a][0], 0), N_ROWS - 1)
-        col = min(max(col + moves[a][1], 0), N_COLS - 1)
-        path.append((row, col))
-        if (row, col) == (N_ROWS - 1, N_COLS - 1):
-            break
-        if row == N_ROWS - 1 and 0 < col < N_COLS - 1:
-            break
-    return path
-
-
-def smooth(x, window=10):
-    return np.convolve(x, np.ones(window) / window, mode="valid")
-
-
-def plot_learning_curves(curves, title, filename):
-    plt.figure(figsize=(8, 4.5))
-    for label, rewards in curves.items():
-        mean = rewards.mean(axis=0)
-        plt.plot(smooth(mean), label=label)
-    plt.ylim(-100, 0)
-    plt.xlabel("Episode")
-    plt.ylabel("Sum of rewards during episode")
-    plt.title(title)
-    plt.legend()
-    plt.grid(alpha=0.3)
-    plt.tight_layout()
-    plt.savefig(RESULTS_DIR / filename, dpi=200)
-    plt.close()
-
-
-def plot_paths(q_tables, filename):
-    fig, axes = plt.subplots(len(q_tables), 1, figsize=(8, 2.2 * len(q_tables)))
-    for ax, (label, q) in zip(np.atleast_1d(axes), q_tables.items()):
-        grid = np.zeros((N_ROWS, N_COLS))
-        grid[N_ROWS - 1, 1:N_COLS - 1] = -1
-        ax.imshow(grid, cmap="Reds_r", vmin=-1.5, vmax=0)
-        path = greedy_path(q)
-        rows, cols = zip(*path)
-        ax.plot(cols, rows, "o-", color="tab:blue", linewidth=2)
-        ax.text(0, N_ROWS - 1, "S", ha="center", va="center", fontsize=12, weight="bold")
-        ax.text(N_COLS - 1, N_ROWS - 1, "G", ha="center", va="center", fontsize=12, weight="bold")
-        ax.set_title(f"{label}: learned greedy path")
-        ax.set_xticks(np.arange(-0.5, N_COLS), minor=True)
-        ax.set_yticks(np.arange(-0.5, N_ROWS), minor=True)
-        ax.grid(which="minor", color="gray", linewidth=0.5)
-        ax.set_xticks([])
-        ax.set_yticks([])
-    plt.tight_layout()
-    plt.savefig(RESULTS_DIR / filename, dpi=200)
-    plt.close()
+    return episode_rewards, q, q_history
 
 
 def main():
+    from plots import plot_learning_curves, plot_paths, plot_policy_evolution
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--episodes", type=int, default=500)
     parser.add_argument("--seeds", type=int, default=50)
@@ -130,20 +94,24 @@ def main():
     RESULTS_DIR.mkdir(exist_ok=True)
 
     for epsilon in args.epsilons:
-        curves, q_tables = {}, {}
+        curves, q_tables, q_histories = {}, {}, {}
         for algorithm, label in [("sarsa", "SARSA"), ("q_learning", "Q-learning")]:
-            runs = [run(algorithm, args.episodes, args.alpha, epsilon=epsilon, seed=s)
+            runs = [run(algorithm, args.episodes, args.alpha, epsilon=epsilon, seed=s,
+                        record_q=(s == 0))
                     for s in range(args.seeds)]
-            curves[label] = np.array([r for r, _ in runs])
+            curves[label] = np.array([r for r, _, _ in runs])
             q_tables[label] = runs[0][1]
+            q_histories[label] = runs[0][2]
             last = curves[label][:, -100:].mean()
             print(f"eps={epsilon:<5} {label:<11} mean reward, last 100 episodes: {last:7.1f}")
 
         tag = f"eps{epsilon:g}"
         np.savez(RESULTS_DIR / f"rewards_{tag}.npz", **curves)
+        np.savez(RESULTS_DIR / f"q_history_{tag}.npz", **q_histories)
         plot_learning_curves(curves, f"CliffWalking, ε = {epsilon:g}, α = {args.alpha:g}, "
                              f"{args.seeds} seeds", f"learning_curves_{tag}.png")
-        plot_paths(q_tables, f"paths_{tag}.png")
+        plot_paths(q_tables, f"paths_{tag}.png", epsilon=epsilon)
+        plot_policy_evolution(q_histories, f"policy_evolution_{tag}.png")
 
 
 if __name__ == "__main__":

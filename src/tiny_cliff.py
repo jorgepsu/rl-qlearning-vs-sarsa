@@ -19,6 +19,10 @@ START, CLIFF, GOAL = (2, 0), (2, 1), (2, 2)
 STATES = [(r, c) for r in range(ROWS) for c in range(COLS) if (r, c) not in (CLIFF, GOAL)]
 
 
+def square_id(state):
+    return state[0] * COLS + state[1]
+
+
 def step(state, action):
     r = min(max(state[0] + MOVES[action][0], 0), ROWS - 1)
     c = min(max(state[1] + MOVES[action][1], 0), COLS - 1)
@@ -27,22 +31,33 @@ def step(state, action):
     return (r, c), -1, (r, c) == GOAL
 
 
-def sweep(q, alpha=1.0, gamma=1.0):
+def sweep(q, alpha=1.0, gamma=1.0, on_policy=False):
+    """One synchronous update of every (state, action).
+
+    on_policy=False: Q-learning (max). on_policy=True: SARSA with ε = 0
+    (bootstrap Q(s′, argmax), which equals max when there are ties).
+    """
     new_q = {s: v.copy() for s, v in q.items()}
     for s in STATES:
         for a in range(4):
             s2, reward, done = step(s, a)
-            target = reward if done else reward + gamma * q[s2].max()
+            if done:
+                target = reward
+            elif on_policy:
+                target = reward + gamma * q[s2][int(np.argmax(q[s2]))]
+            else:
+                target = reward + gamma * q[s2].max()
             new_q[s][a] = q[s][a] + alpha * (target - q[s][a])
     return new_q
 
 
-def run(tol=0.05, max_iters=50):
+def run(tol=0.05, max_iters=50, on_policy=False, n_iters=None, alpha=1.0, gamma=1.0):
     q = {s: np.zeros(4) for s in STATES}
     history = [{s: v.copy() for s, v in q.items()}]
-    for _ in range(max_iters):
-        new_q = sweep(q)
-        if max(np.abs(new_q[s] - q[s]).max() for s in STATES) < tol:
+    steps = n_iters if n_iters is not None else max_iters
+    for _ in range(steps):
+        new_q = sweep(q, alpha=alpha, gamma=gamma, on_policy=on_policy)
+        if n_iters is None and max(np.abs(new_q[s] - q[s]).max() for s in STATES) < tol:
             break
         q = new_q
         history.append({s: v.copy() for s, v in q.items()})

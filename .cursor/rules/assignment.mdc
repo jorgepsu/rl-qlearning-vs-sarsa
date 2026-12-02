@@ -1,0 +1,38 @@
+---
+description: Course assignment, experiment contract, and plot rules for Q-learning vs SARSA
+alwaysApply: true
+---
+
+# Assignment
+
+Course project: tabular Q-learning vs SARSA on Gymnasium `CliffWalking-v1` (4×12). No neural nets.
+
+Specs: `docs/project-spec.md`, `docs/Final_Project_Instructions.md`, `docs/Project_Proposal.md`.
+
+## Two experiments
+
+**Core reproduction** is Sutton & Barto Example 6.6 / Fig. 6.4: SARSA vs Q-learning at **ε = 0.1**, α = 0.5, γ = 1, 500 episodes, 50 seeds. Metric: sum of rewards **during the episode while still exploring**. Book: SARSA ≈ −25, Q-learning ≈ −50. Show this experiment on slides; do not only cite the figure.
+
+**Extension** repeats that experiment, changing only ε (currently {0, 0.05, 0.1, 0.2, 0.3}). Question: does the SARSA−Q-learning **training-reward gap** grow with ε? Prediction (written before the run): yes; at ε = 0 both learn the edge path and match.
+
+ε **is** the exploration rate. It applies to every action in that experiment.
+
+## Plots must match the condition
+
+A figure titled or placed on an ε = X slide must use ε = X.
+
+```python
+# BAD — greedy readout of Q, not the experiment
+path = greedy_path(q)  # always argmax, ε = 0
+
+# GOOD — same ε-greedy policy as training
+plot_paths(q_tables, filename, epsilon=epsilon)
+```
+
+Do not present `argmax Q` paths as “the ε = 0.3 result.” That is a different evaluation. Learning curves and printed last-100 means are the experiment.
+
+If a curve is clipped (e.g. ylim −100 while Q-learning is −198), fix the axis or put the number on the slide. Do not leave an algorithm invisible.
+
+## Slides
+
+`slides/results.pptx` from `slides/build_results_slides.py`. Include problem, the actual Fig. 6.4 protocol, core result vs the book, extension + prediction, results, interpretation, limitation, takeaway.
