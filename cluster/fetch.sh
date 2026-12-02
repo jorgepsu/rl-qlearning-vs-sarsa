@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${COEUS_HOST:-jorgep@login1.coeus.rc.pdx.edu}"
-REMOTE="${COEUS_DIR:-~/rl-qlearning-vs-sarsa}"
+REMOTE="${COEUS_DIR:-~/dev/rl-qlearning-vs-sarsa}"
 KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519_psu}"
 MAP="${1:-}"
 
@@ -17,16 +17,12 @@ if [[ -f "$KEY" ]]; then
 fi
 
 mkdir -p "$ROOT/results"
-FILTER=()
+RSYNC=(rsync -avz -e "$RSYNC_RSH"
+  --exclude 'slurm-*.out' --exclude 'slurm-*.err')
 if [[ -n "$MAP" ]]; then
-  FILTER=(--include='latest' --include="*_${MAP}/" --include="*_${MAP}/***" --exclude='*')
+  RSYNC+=(--include='latest' --include="*_${MAP}/" --include="*_${MAP}/***" --exclude='*')
 fi
-
-rsync -avz -e "$RSYNC_RSH" \
-  --exclude 'slurm-*.out' --exclude 'slurm-*.err' \
-  "${FILTER[@]}" \
-  "${HOST}:${REMOTE}/results/" \
-  "$ROOT/results/"
+"${RSYNC[@]}" "${HOST}:${REMOTE}/results/" "$ROOT/results/"
 
 cd "$ROOT/results"
 if [[ -L latest ]]; then
