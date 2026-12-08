@@ -3,4 +3,14 @@ __pycache__/
 *.py[cod]
 .DS_Store
 .mplconfig/
-results/
+
+# Plots are rebuilt from npz:
+#   .venv/bin/python src/cliff_walking.py --plot-only --run-dir results/<run> --map <map>
+*.png
+
+results/**
+!results/**/
+!results/**/*_4_q_history.npz
+!results/**/*_5_rewards.npz
+results/latest
+results/2026-12-02_003349_jagged_both/
