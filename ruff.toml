@@ -1,0 +1,10 @@
+# Lint only — do not run ruff format in CI.
+target-version = "py312"
+src = ["src"]
+
+[lint]
+select = ["E", "F"]
+ignore = [
+  "E501",  # line length — not enforced
+  "E402",  # module import not at top — maps adjust sys.path first
+]

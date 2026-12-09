@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt ruff
+
+      - name: Syntax check
+        run: .venv/bin/python -m compileall -q src
+
+      - name: Lint
+        run: .venv/bin/ruff check src
+
+      - name: Smoke train
+        run: |
+          .venv/bin/python src/cliff_walking.py \
+            --episodes 2 \
+            --seeds 1 \
+            --epsilons 0.1 \
+            --map tiny_cliff \
+            --run-dir results/ci_smoke
+
+      - name: Rebuild plots
+        run: bash scripts/rebuild_plots.sh results/2026-12-01_223142_tiny_cliff
