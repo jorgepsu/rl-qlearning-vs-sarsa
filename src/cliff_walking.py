@@ -33,6 +33,7 @@ _ARTIFACTS = {
     "policy_evolution": (3, "png"),
     "q_history": (4, "npz"),
     "rewards": (5, "npz"),
+    "reached_g": (6, "npz"),
 }
 ALGORITHMS = [("sarsa", "SARSA"), ("q_learning", "Q-learning")]
 
@@ -59,7 +60,7 @@ def discover_epsilons(run_dir):
 
 
 def load_plot_data(run_dir, epsilon):
-    """Load curves, final Q, and Q history for one ε.
+    """Load curves, final Q, Q history, and optional reached-G flags for one ε.
 
     Prefers combined ``epsXX_5_rewards.npz`` + ``epsXX_4_q_history.npz``.
     Falls back to per-algorithm files from a cluster train job.
@@ -67,15 +68,20 @@ def load_plot_data(run_dir, epsilon):
     run_dir = Path(run_dir)
     rewards_path = run_dir / artifact_name(epsilon, "rewards")
     history_path = run_dir / artifact_name(epsilon, "q_history")
+    reached_path = run_dir / artifact_name(epsilon, "reached_g")
     if rewards_path.exists() and history_path.exists():
         rewards = np.load(rewards_path)
         history = np.load(history_path)
         curves = {key: rewards[key] for key in rewards.files}
         q_histories = {key: history[key] for key in history.files}
         q_tables = {key: hist[-1] for key, hist in q_histories.items()}
-        return curves, q_tables, q_histories
+        reached = {}
+        if reached_path.exists():
+            data = np.load(reached_path)
+            reached = {key: data[key] for key in data.files}
+        return curves, q_tables, q_histories, reached
 
-    curves, q_tables, q_histories = {}, {}, {}
+    curves, q_tables, q_histories, reached = {}, {}, {}, {}
     missing = []
     for algorithm, label in ALGORITHMS:
         path = partial_path(run_dir, epsilon, algorithm)
@@ -86,12 +92,37 @@ def load_plot_data(run_dir, epsilon):
         curves[label] = data["rewards"]
         q_tables[label] = data["q"]
         q_histories[label] = data["q_history"]
-    if missing:
+        if "reached_g" in data.files:
+            reached[label] = data["reached_g"]
+    if not curves:
         raise FileNotFoundError(
-            "need combined rewards+q_history npz or both per-algorithm npz; "
+            "need combined rewards+q_history npz or per-algorithm npz; "
             f"missing {', '.join(missing)}"
         )
-    return curves, q_tables, q_histories
+    return curves, q_tables, q_histories, reached
+
+
+def first_reached_g_episode(reached_g):
+    """1-based episode index of first G hit, or None if never."""
+    hits = np.flatnonzero(reached_g)
+    if len(hits) == 0:
+        return None
+    return int(hits[0]) + 1
+
+
+def summarize_reached_g(reached_g):
+    """Return (last-100 fraction, median first-G episode or None, n_never)."""
+    last_frac = float(reached_g[:, -100:].mean())
+    firsts = []
+    n_never = 0
+    for row in reached_g:
+        ep = first_reached_g_episode(row)
+        if ep is None:
+            n_never += 1
+        else:
+            firsts.append(ep)
+    median_first = int(np.median(firsts)) if firsts else None
+    return last_frac, median_first, n_never
 
 
 def new_run_dir(map_slug):
@@ -130,7 +161,12 @@ def epsilon_greedy(q_row, epsilon, rng):
 
 def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
         max_steps=1000, record_q=False, env_fn=None):
-    """Train one agent. Returns (rewards, final Q-table, Q after each episode or None)."""
+    """Train one agent.
+
+    Returns (rewards, final Q-table, Q after each episode or None, reached_g).
+    reached_g[ep] is True when that episode hit G (terminated), False if cancelled
+    at the step cap (truncated).
+    """
     env = env_fn() if env_fn is not None else GYM_GRID.make_env(
         max_episode_steps=max_steps)
     rng = np.random.default_rng(seed)
@@ -138,6 +174,7 @@ def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
     # Every Q(s, a) starts at 0, then training fills it in.
     q = np.zeros((env.observation_space.n, env.action_space.n))
     episode_rewards = np.zeros(episodes)
+    reached_g = np.zeros(episodes, dtype=bool)
     q_history = np.zeros((episodes, *q.shape), dtype=np.float32) if record_q else None
 
     for ep in range(episodes):
@@ -145,6 +182,7 @@ def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
         action = epsilon_greedy(q[state], epsilon, rng)
         total = 0.0
         done = False
+        hit_goal = False
         while not done:
             next_state, reward, terminated, truncated, _ = env.step(action)
             total += reward
@@ -161,13 +199,15 @@ def run(algorithm, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0,
 
             q[state, action] += alpha * (target - q[state, action])
             state, action = next_state, next_action
+            hit_goal = terminated
             done = terminated or truncated
         episode_rewards[ep] = total
+        reached_g[ep] = hit_goal
         if q_history is not None:
             q_history[ep] = q
 
     env.close()
-    return episode_rewards, q, q_history
+    return episode_rewards, q, q_history, reached_g
 
 
 def load_grid(module_name):
@@ -177,20 +217,30 @@ def load_grid(module_name):
 
 def train_algorithm(algorithm, label, epsilon, args, env_fn):
     runs = [run(algorithm, args.episodes, args.alpha, epsilon=epsilon, seed=s,
-                record_q=(s == 0), env_fn=env_fn)
+                max_steps=args.max_steps, record_q=(s == 0), env_fn=env_fn)
             for s in range(args.seeds)]
-    rewards = np.array([r for r, _, _ in runs])
+    rewards = np.array([r for r, _, _, _ in runs])
+    reached = np.array([g for _, _, _, g in runs])
     last = rewards[:, -100:].mean()
-    print(f"eps={epsilon:<5} {label:<11} mean reward, last 100 episodes: {last:7.1f}",
-          flush=True)
-    return rewards, runs[0][1], runs[0][2]
+    last_frac, median_first, n_never = summarize_reached_g(reached)
+    first_txt = "never" if median_first is None else str(median_first)
+    print(
+        f"eps={epsilon:<5} {label:<11} mean reward, last 100 episodes: {last:7.1f}  "
+        f"reached G last 100: {100 * last_frac:5.1f}%  "
+        f"first G median: {first_txt}  never: {n_never}/{args.seeds}",
+        flush=True,
+    )
+    return rewards, runs[0][1], runs[0][2], reached
 
 
-def write_plots(run_dir, epsilon, curves, q_tables, q_histories, map_label, args, env_fn, grid):
+def write_plots(run_dir, epsilon, curves, q_tables, q_histories, map_label, args, env_fn, grid,
+                reached_g=None):
     from plots import plot_learning_curves, plot_paths, plot_policy_evolution
 
     np.savez(run_dir / artifact_name(epsilon, "rewards"), **curves)
     np.savez(run_dir / artifact_name(epsilon, "q_history"), **q_histories)
+    if reached_g:
+        np.savez(run_dir / artifact_name(epsilon, "reached_g"), **reached_g)
     n_seeds = next(iter(curves.values())).shape[0]
     plot_learning_curves(curves, f"{map_label}, ε = {epsilon:g}, α = {args.alpha:g}, "
                          f"{n_seeds} seeds",
@@ -214,6 +264,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--episodes", type=int, default=500)
     parser.add_argument("--seeds", type=int, default=50)
+    parser.add_argument("--max-steps", type=int, default=1000,
+                        help="Cancel episode if G is not reached within this many steps.")
     parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--epsilons", type=float, nargs="+", default=None)
     parser.add_argument("--algorithm", choices=["sarsa", "q_learning", "both"], default="both")
@@ -232,34 +284,36 @@ def main():
     print(f"writing {run_dir}", flush=True)
 
     def env_fn():
-        return grid.make_env()
+        return grid.make_env(max_episode_steps=args.max_steps)
 
     if args.plot_only:
         epsilons = args.epsilons if args.epsilons is not None else discover_epsilons(run_dir)
         if not epsilons:
             raise SystemExit(f"no npz files in {run_dir}")
         for epsilon in epsilons:
-            curves, q_tables, q_histories = load_plot_data(run_dir, epsilon)
+            curves, q_tables, q_histories, reached = load_plot_data(run_dir, epsilon)
             write_plots(run_dir, epsilon, curves, q_tables, q_histories,
-                        map_label, args, env_fn, grid)
+                        map_label, args, env_fn, grid, reached_g=reached or None)
         return
 
     epsilons = args.epsilons if args.epsilons is not None else [0.1]
     algos = selected_algorithms(args.algorithm)
     for epsilon in epsilons:
-        curves, q_tables, q_histories = {}, {}, {}
+        curves, q_tables, q_histories, reached_curves = {}, {}, {}, {}
         for algorithm, label in algos:
-            rewards, q, q_history = train_algorithm(algorithm, label, epsilon, args, env_fn)
+            rewards, q, q_history, reached = train_algorithm(
+                algorithm, label, epsilon, args, env_fn)
             if args.algorithm == "both":
                 curves[label] = rewards
                 q_tables[label] = q
                 q_histories[label] = q_history
+                reached_curves[label] = reached
             else:
                 np.savez(partial_path(run_dir, epsilon, algorithm),
-                         rewards=rewards, q=q, q_history=q_history)
+                         rewards=rewards, q=q, q_history=q_history, reached_g=reached)
         if args.algorithm == "both":
             write_plots(run_dir, epsilon, curves, q_tables, q_histories,
-                        map_label, args, env_fn, grid)
+                        map_label, args, env_fn, grid, reached_g=reached_curves)
 
 
 if __name__ == "__main__":

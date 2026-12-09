@@ -54,7 +54,7 @@ def print_q_table(q):
 algorithm = sys.argv[1] if len(sys.argv) > 1 else "q_learning"
 
 for episodes in [1, 10, 50, 500]:
-    _, q, _ = run(algorithm, episodes=episodes, seed=0)
+    _, q, _, _ = run(algorithm, episodes=episodes, seed=0)
     print(f"\n{algorithm}: after {episodes} episodes of training")
     print_q_table(q)
 
