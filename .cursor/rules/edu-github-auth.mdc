@@ -1,0 +1,17 @@
+---
+description: Use the edu-profile GitHub identity for git and gh in this workspace
+alwaysApply: true
+---
+
+# School GitHub identity
+
+Agents in this Cursor workspace must use the `edu-profile` alias from `~/.bash_profile`, not the default personal SSH key.
+
+`edu-profile` is `source ~/.zsh-edu/.zprofile`. That loads `~/.zsh-edu/overrides.zsh`, which sets `GH_TOKEN` / `GITHUB_TOKEN` and selects `~/.ssh/id_ed25519_edu`.
+
+Before any `git fetch` / `pull` / `push`, `gh`, or GitHub API call:
+
+1. Load the profile without printing secrets: `source ~/.zsh-edu/.zprofile`.
+2. Force the school SSH key in non-interactive shells:
+   `export GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519_edu -o IdentitiesOnly=yes'`
+3. Prefer `GIT_SSH_COMMAND` over `ssh-add` so a passphrase prompt cannot hang the agent.
