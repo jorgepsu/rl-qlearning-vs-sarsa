@@ -23,4 +23,5 @@ python src/cliff_walking.py \
   --run-dir "$RUN_DIR" \
   --episodes "${EPISODES:-500}" \
   --seeds "${SEEDS:-50}" \
+  --max-steps "${MAX_STEPS:-1000}" \
   --alpha "${ALPHA:-0.5}"

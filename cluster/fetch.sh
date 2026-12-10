@@ -2,7 +2,7 @@
 # Copy Coeus results/ into this repo's results/ (same layout as a local run).
 #
 #   bash cluster/fetch.sh
-#   bash cluster/fetch.sh knife_edge
+#   bash cluster/fetch.sh knife_edge12
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

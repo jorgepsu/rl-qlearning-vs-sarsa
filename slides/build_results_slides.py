@@ -1,5 +1,6 @@
 """Builds slides/results.pptx from the ε-sweep outputs in results/."""
 
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -12,6 +13,9 @@ from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from cliff_walking import artifact_name, slug_from_run_dir
+
 RESULTS = ROOT / "results"
 FIGURES = ROOT / "slides" / "figures"
 OUT = ROOT / "slides" / "results.pptx"
@@ -57,19 +61,16 @@ def cliffwalking_dir():
 
 
 def result_file(eps, kind, ext=None):
-    seq = {
-        "learning_curves": 1,
-        "paths": 2,
-        "policy_evolution": 3,
-        "q_history": 4,
-        "rewards": 5,
-    }[kind]
-    if ext is None:
-        ext = "npz" if kind in ("rewards", "q_history") else "png"
-    padded = f"eps{int(round(eps * 100)):02d}"
-    new = cliffwalking_dir() / f"{padded}_{seq}_{kind}.{ext}"
+    run = cliffwalking_dir()
+    slug = slug_from_run_dir(run)
+    new = run / artifact_name(eps, kind, slug)
     if new.exists():
         return new
+    old = run / artifact_name(eps, kind)
+    if old.exists():
+        return old
+    if ext is None:
+        ext = "npz" if kind in ("rewards", "q_history") else "png"
     return RESULTS / f"{kind}_eps{eps:g}.{ext}"
 
 
@@ -236,7 +237,7 @@ def add_result_plots(slide, eps, note):
         Inches(0.35), Inches(1.55), width=Inches(6.7),
     )
     slide.shapes.add_picture(
-        str(result_file(eps, "paths")),
+        str(result_file(eps, "policy_evolution")),
         Inches(7.15), Inches(1.55), width=Inches(5.8),
     )
 
@@ -335,7 +336,7 @@ def main():
         Inches(0.35), Inches(1.5), width=Inches(6.5),
     )
     slide.shapes.add_picture(
-        str(result_file(0.1, "paths")),
+        str(result_file(0.1, "policy_evolution")),
         Inches(7.0), Inches(1.5), width=Inches(5.9),
     )
     add_table(
@@ -445,7 +446,7 @@ def main():
         ("SARSA is not a better learner of the optimal path. It is better while the agent is still exploring, "
          "and that advantage is exactly the cost of ε.",
          {"size": 18, "space": 10}),
-        ("Limitation: path plots are 8 episodes from seed 0’s Q-table, not the 50-seed mean. "
+        ("Limitation: policy-evolution panels are seed 0 only, not the 50-seed mean. "
          "Next: decay ε to 0 and test whether both end on the edge.",
          {"size": 15}),
     ])
