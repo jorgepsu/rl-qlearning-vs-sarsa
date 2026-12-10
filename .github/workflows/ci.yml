@@ -33,8 +33,8 @@ jobs:
             --episodes 2 \
             --seeds 1 \
             --epsilons 0.1 \
-            --map tiny_cliff \
+            --map gym_cliff \
             --run-dir results/ci_smoke
 
       - name: Rebuild plots
-        run: bash scripts/rebuild_plots.sh results/2026-12-01_223142_tiny_cliff
+        run: bash scripts/rebuild_plots.sh results/ci_smoke

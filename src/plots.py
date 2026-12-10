@@ -173,7 +173,19 @@ def _draw_policy(ax, q, spec):
         ax.text(col, row, mark, ha="center", va="center", fontsize=fontsize)
 
 
-def plot_policy_evolution(q_histories, path, spec, snapshots=None, reached_g=None):
+def _seed0_reached(reached_g, label):
+    if reached_g is None or label not in reached_g:
+        return None
+    row = reached_g[label]
+    return row[0] if row.ndim > 1 else row
+
+
+def _fmt_first_g(ep):
+    return "never" if ep is None else f"ep {ep}"
+
+
+def plot_policy_evolution(q_histories, path, spec, snapshots=None, reached_g=None,
+                          map_label=None, epsilon=None, alpha=None):
     """Greedy action in every square after selected episodes (seed 0).
 
     Default snapshots are Fibonacci from episode 1 through the upper edge:
@@ -182,16 +194,17 @@ def plot_policy_evolution(q_histories, path, spec, snapshots=None, reached_g=Non
     to the first final-greedy Fibonacci episode and trim trailing duplicates.
     """
     labels = list(q_histories)
+    first_train = {}
+    first_greedy = {}
     if snapshots is None:
         ends = []
         extras = set()
         has_g_milestone = False
         for label in labels:
             hist = q_histories[label]
-            seed0 = None
-            if reached_g is not None and label in reached_g:
-                row = reached_g[label]
-                seed0 = row[0] if row.ndim > 1 else row
+            seed0 = _seed0_reached(reached_g, label)
+            first_train[label] = first_reached_g_episode(seed0) if seed0 is not None else None
+            first_greedy[label] = first_greedy_reaches_g_episode(hist, spec)
             end, more = policy_evolution_milestones(hist, spec, seed0)
             ends.append(min(end, len(hist)))
             extras.update(ep for ep in more if ep <= len(hist))
@@ -205,11 +218,19 @@ def plot_policy_evolution(q_histories, path, spec, snapshots=None, reached_g=Non
                 trimmed = trim_trailing_duplicate_policies(q_histories[label], snapshots)
                 last_keep = max(last_keep, snapshots.index(trimmed[-1]))
             snapshots = snapshots[: last_keep + 1]
+    else:
+        for label in labels:
+            hist = q_histories[label]
+            seed0 = _seed0_reached(reached_g, label)
+            first_train[label] = first_reached_g_episode(seed0) if seed0 is not None else None
+            first_greedy[label] = first_greedy_reaches_g_episode(hist, spec)
+
     subplot_w = max(2.15, spec.cols * 0.18)
     subplot_h = max(2.15, spec.rows * 0.4)
     fig, axes = plt.subplots(len(labels), len(snapshots),
                              figsize=(subplot_w * len(snapshots), subplot_h * len(labels)))
-    axes = np.atleast_2d(axes)
+    # subplots squeezes length-1 dimensions; reshape so axes[i, j] always works.
+    axes = np.asarray(axes).reshape(len(labels), len(snapshots))
     for i, label in enumerate(labels):
         hist = q_histories[label]
         for j, ep in enumerate(snapshots):
@@ -218,8 +239,20 @@ def plot_policy_evolution(q_histories, path, spec, snapshots=None, reached_g=Non
             if i == 0:
                 ax.set_title(f"ep {ep}", fontsize=10)
             if j == 0:
-                ax.set_ylabel(label, fontsize=10)
-    fig.suptitle("Greedy action per square  ·  · = still tied", fontsize=12)
-    plt.tight_layout()
-    plt.savefig(path, dpi=200)
-    plt.close()
+                ax.set_ylabel(
+                    f"{label}\ntrain G {_fmt_first_g(first_train[label])}"
+                    f"\ngreedy G {_fmt_first_g(first_greedy[label])}",
+                    fontsize=9,
+                )
+    head = []
+    if map_label is not None:
+        head.append(str(map_label))
+    if epsilon is not None:
+        head.append(f"ε = {epsilon:g}")
+    if alpha is not None:
+        head.append(f"α = {alpha:g}")
+    head.append("· = still tied")
+    fig.suptitle("  ·  ".join(head), fontsize=12)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
+    fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.25)
+    plt.close(fig)

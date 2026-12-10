@@ -13,5 +13,5 @@ results/**
 !results/**/*_4_q_history.npz
 !results/**/*_5_rewards.npz
 !results/**/*_6_reached_g.npz
+!results/naming-convention.md
 results/latest
-results/2026-12-02_003349_jagged_both/

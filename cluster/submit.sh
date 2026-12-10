@@ -2,10 +2,9 @@
 # Submit one SLURM array task per (epsilon, algorithm) pair, then a plot job.
 #
 #   bash cluster/setup.sh
-#   bash cluster/submit.sh --map knife_edge
-#   bash cluster/submit.sh --map knife_edge --algorithm sarsa --episodes 5000
+#   bash cluster/submit.sh --map jagged_cliff12
 #   bash cluster/submit.sh --map gym_cliff --epsilons 0.1 --seeds 50
-#   bash cluster/submit.sh knife_edge                 # legacy: map then epsilons
+#   bash cluster/submit.sh jagged_cliff12             # legacy: map then epsilons
 #   squeue -u "$USER"
 set -euo pipefail
 

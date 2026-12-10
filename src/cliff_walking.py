@@ -5,9 +5,9 @@ Reproduces the comparison in Sutton & Barto, Example 6.6 / Figure 6.4.
 Usage:
     python src/cliff_walking.py                  # core reproduction (epsilon = 0.1)
     python src/cliff_walking.py --epsilons 0 0.05 0.1 0.2   # extension sweep
-    python src/cliff_walking.py --map jagged_cliff          # same protocol, maps/jagged_cliff.py
+    python src/cliff_walking.py --map jagged_cliff12        # same protocol, maps/jagged_cliff12.py
     python src/cliff_walking.py --algorithm sarsa --epsilons 0.1 --run-dir results/run
-    python src/cliff_walking.py --plot-only --run-dir results/run --map knife_edge
+    python src/cliff_walking.py --plot-only --run-dir results/run --map knife_edge12
 
     Each run writes results/<timestamp>_<map>/ and points results/latest at it.
 Filenames sort by ε (eps00, eps05, eps10, …) then by figure (1 curves, 3 policy).
@@ -61,10 +61,25 @@ def discover_epsilons(run_dir):
 def load_plot_data(run_dir, epsilon):
     """Load curves, final Q, Q history, and optional reached-G flags for one ε.
 
-    Prefers combined ``epsXX_5_rewards.npz`` + ``epsXX_4_q_history.npz``.
-    Falls back to per-algorithm files from a cluster train job.
+    Prefers per-algorithm ``epsXX_{sarsa,q_learning}.npz`` from cluster train
+    jobs (combined reward files can be left with only whichever task finished
+    last). Falls back to combined ``epsXX_5_rewards.npz`` + ``epsXX_4_q_history.npz``.
     """
     run_dir = Path(run_dir)
+    curves, q_tables, q_histories, reached = {}, {}, {}, {}
+    for algorithm, label in ALGORITHMS:
+        path = partial_path(run_dir, epsilon, algorithm)
+        if not path.exists():
+            continue
+        data = np.load(path)
+        curves[label] = data["rewards"]
+        q_tables[label] = data["q"]
+        q_histories[label] = data["q_history"]
+        if "reached_g" in data.files:
+            reached[label] = data["reached_g"]
+    if curves:
+        return curves, q_tables, q_histories, reached
+
     rewards_path = run_dir / artifact_name(epsilon, "rewards")
     history_path = run_dir / artifact_name(epsilon, "q_history")
     reached_path = run_dir / artifact_name(epsilon, "reached_g")
@@ -74,31 +89,15 @@ def load_plot_data(run_dir, epsilon):
         curves = {key: rewards[key] for key in rewards.files}
         q_histories = {key: history[key] for key in history.files}
         q_tables = {key: hist[-1] for key, hist in q_histories.items()}
-        reached = {}
         if reached_path.exists():
             data = np.load(reached_path)
             reached = {key: data[key] for key in data.files}
         return curves, q_tables, q_histories, reached
 
-    curves, q_tables, q_histories, reached = {}, {}, {}, {}
-    missing = []
-    for algorithm, label in ALGORITHMS:
-        path = partial_path(run_dir, epsilon, algorithm)
-        if not path.exists():
-            missing.append(str(path))
-            continue
-        data = np.load(path)
-        curves[label] = data["rewards"]
-        q_tables[label] = data["q"]
-        q_histories[label] = data["q_history"]
-        if "reached_g" in data.files:
-            reached[label] = data["reached_g"]
-    if not curves:
-        raise FileNotFoundError(
-            "need combined rewards+q_history npz or per-algorithm npz; "
-            f"missing {', '.join(missing)}"
-        )
-    return curves, q_tables, q_histories, reached
+    raise FileNotFoundError(
+        "need per-algorithm npz or combined rewards+q_history npz in "
+        f"{run_dir} for {eps_code(epsilon)}"
+    )
 
 
 def first_reached_g_episode(reached_g):
@@ -245,7 +244,8 @@ def write_plots(run_dir, epsilon, curves, q_histories, map_label, args, grid,
                          f"{n_seeds} seeds",
                          run_dir / artifact_name(epsilon, "learning_curves"))
     plot_policy_evolution(q_histories, run_dir / artifact_name(epsilon, "policy_evolution"),
-                          spec=grid, reached_g=reached_g)
+                          spec=grid, reached_g=reached_g, map_label=map_label,
+                          epsilon=epsilon, alpha=args.alpha)
 
 
 def selected_algorithms(name):
@@ -270,9 +270,7 @@ def main():
     parser.add_argument("--plot-only", action="store_true",
                         help="Rebuild PNGs from npz files in --run-dir.")
     parser.add_argument("--map", default="gym_cliff",
-                        help="maps/ module (gym_cliff, long_cliff, tiny_cliff, tiny_cliff4, "
-                             "jagged_cliff, jagged_cliff12, jagged_both, jagged_both12, "
-                             "knife_edge, knife_edge12)")
+                        help="maps/ module (gym_cliff, jagged_cliff12, jagged_both12, knife_edge12)")
     args = parser.parse_args()
     RESULTS_DIR.mkdir(exist_ok=True)
 
@@ -302,18 +300,17 @@ def main():
         for algorithm, label in algos:
             rewards, q, q_history, reached = train_algorithm(
                 algorithm, label, epsilon, args, env_fn)
-            if args.algorithm == "both":
-                curves[label] = rewards
-                q_histories[label] = q_history
-                reached_curves[label] = reached
-            else:
+            if args.algorithm != "both":
+                # Cluster array jobs train one algorithm each; plot job merges.
                 np.savez(partial_path(run_dir, epsilon, algorithm),
                          rewards=rewards, q=q, q_history=q_history, reached_g=reached)
-                curves[label] = rewards
-                q_histories[label] = q_history
-                reached_curves[label] = reached
-        write_plots(run_dir, epsilon, curves, q_histories,
-                    map_label, args, grid, reached_g=reached_curves)
+                continue
+            curves[label] = rewards
+            q_histories[label] = q_history
+            reached_curves[label] = reached
+        if args.algorithm == "both":
+            write_plots(run_dir, epsilon, curves, q_histories,
+                        map_label, args, grid, reached_g=reached_curves)
 
 
 if __name__ == "__main__":

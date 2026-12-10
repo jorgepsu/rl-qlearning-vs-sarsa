@@ -2,7 +2,7 @@
 # Rebuild learning-curve, path, and policy PNGs from committed npz files.
 #
 #   bash scripts/rebuild_plots.sh
-#   bash scripts/rebuild_plots.sh results/2026-12-01_225037_gym_cliff
+#   bash scripts/rebuild_plots.sh results/2026-12-09_172607_gym_cliff
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
