@@ -14,7 +14,7 @@ MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]
 
 
 class Grid:
-    def __init__(self, layout, gym_id=None):
+    def __init__(self, layout):
         rows = ["".join(line.split()) for line in layout.strip().splitlines()]
         rows = [row for row in rows if row]
         if not rows:
@@ -40,17 +40,10 @@ class Grid:
             (r, c) for r in range(self.rows) for c in range(self.cols)
             if (r, c) not in self.cliffs and (r, c) != self.goal
         ]
-        self.gym_id = gym_id
-
     def square_id(self, state):
         return state[0] * self.cols + state[1]
 
     def make_env(self, max_episode_steps=1000, render_mode=None):
-        if self.gym_id:
-            kwargs = {"max_episode_steps": max_episode_steps}
-            if render_mode is not None:
-                kwargs["render_mode"] = render_mode
-            return gym.make(self.gym_id, **kwargs)
         return CliffEnv(self, max_episode_steps=max_episode_steps, render_mode=render_mode)
 
     def step(self, state, action):

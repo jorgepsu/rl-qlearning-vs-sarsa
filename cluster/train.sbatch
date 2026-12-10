@@ -21,6 +21,7 @@ echo "job ${SLURM_JOB_ID} task ${SLURM_ARRAY_TASK_ID}: map=${MAP} eps=${EPSILON}
 
 python src/cliff_walking.py \
   --map "$MAP" \
+  --engine "${ENGINE:-cliffenv}" \
   --epsilons "$EPSILON" \
   --algorithm "$ALGORITHM" \
   --run-dir "$RUN_DIR" \

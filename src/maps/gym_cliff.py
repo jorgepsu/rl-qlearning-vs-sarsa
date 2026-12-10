@@ -1,11 +1,11 @@
-"""Gymnasium CliffWalking-v1 as a Grid so it shares the map interface.
+"""4×12 CliffWalking layout (Sutton & Barto Example 6.6).
 
     row 0:  .  .  .  .  .  .  .  .  .  .  .  .
     row 1:  .  .  .  .  .  .  .  .  .  .  .  .
     row 2:  .  .  .  .  .  .  .  .  .  .  .  .
     row 3:  S  X  X  X  X  X  X  X  X  X  X  G
 
-make_env() returns the real Gymnasium env (gym_id=CliffWalking-v1).
+Training uses CliffEnv unless --engine gymnasium.
 """
 
 import sys
@@ -19,4 +19,4 @@ grid = Grid("""
 . . . . . . . . . . . .
 . . . . . . . . . . . .
 S X X X X X X X X X X G
-""", gym_id="CliffWalking-v1")
+""")

@@ -18,6 +18,7 @@ EPISODES=500
 MAX_STEPS=1000
 ALGORITHM=both
 ALPHA=0.5
+ENGINE=cliffenv
 
 usage() {
   cat <<'EOF'
@@ -30,6 +31,7 @@ Usage: bash cluster/submit.sh [options] [map] [epsilons...]
   --max-steps N         per-episode step cap; cancel if no G (default: 1000)
   --algorithm NAME      sarsa | q_learning | both (default: both)
   --alpha A             learning rate (default: 0.5)
+  --engine NAME         cliffenv (default) | gymnasium (gym_cliff only)
   -h, --help            show this help
 
 Legacy: bash cluster/submit.sh MAP [epsilons...]
@@ -83,6 +85,10 @@ while [[ $# -gt 0 ]]; do
       ALPHA="$2"
       shift 2
       ;;
+    --engine)
+      ENGINE="$2"
+      shift 2
+      ;;
     --)
       shift
       break
@@ -123,6 +129,20 @@ if [[ ${#EPSILONS[@]} -eq 0 ]]; then
   EPSILONS=(0 0.05 0.1 0.2 0.3)
 fi
 
+case "$ENGINE" in
+  cliffenv) ;;
+  gymnasium)
+    if [[ "$MAP" != "gym_cliff" ]]; then
+      echo "--engine gymnasium is only valid with --map gym_cliff" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "Invalid --engine: $ENGINE (use cliffenv or gymnasium)" >&2
+    exit 1
+    ;;
+esac
+
 ALGOS=()
 case "$ALGORITHM" in
   both) ALGOS=(sarsa q_learning) ;;
@@ -131,7 +151,11 @@ case "$ALGORITHM" in
 esac
 
 STAMP="$(date +%Y-%m-%d_%H%M%S)"
-RUN_DIR="$ROOT/results/${STAMP}_${MAP}"
+if [[ "$ENGINE" == "gymnasium" ]]; then
+  RUN_DIR="$ROOT/results/${STAMP}_${MAP}_gymnasium"
+else
+  RUN_DIR="$ROOT/results/${STAMP}_${MAP}"
+fi
 mkdir -p "$RUN_DIR" "$ROOT/results"
 ln -sfn "$(basename "$RUN_DIR")" "$ROOT/results/latest"
 
@@ -153,10 +177,11 @@ LAST="$((N - 1))"
   echo "max_steps=$MAX_STEPS"
   echo "algorithm=$ALGORITHM"
   echo "alpha=$ALPHA"
+  echo "engine=$ENGINE"
 } > "$RUN_DIR/config.txt"
 
 EXPORT="ALL,PROJECT_ROOT=$ROOT,RUN_DIR=$RUN_DIR,MAP=$MAP,JOBS_FILE=$JOBS_FILE"
-EXPORT+=",EPISODES=$EPISODES,SEEDS=$SEEDS,MAX_STEPS=$MAX_STEPS,ALPHA=$ALPHA"
+EXPORT+=",EPISODES=$EPISODES,SEEDS=$SEEDS,MAX_STEPS=$MAX_STEPS,ALPHA=$ALPHA,ENGINE=$ENGINE"
 
 TRAIN_JOB="$(sbatch --parsable \
   --job-name="cw-${MAP}" \

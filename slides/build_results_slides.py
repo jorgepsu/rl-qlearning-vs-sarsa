@@ -1,5 +1,6 @@
 """Builds slides/results.pptx from the ε-sweep outputs in results/."""
 
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -12,6 +13,9 @@ from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from cliff_walking import artifact_name, slug_from_run_dir
+
 RESULTS = ROOT / "results"
 FIGURES = ROOT / "slides" / "figures"
 OUT = ROOT / "slides" / "results.pptx"
@@ -57,18 +61,16 @@ def cliffwalking_dir():
 
 
 def result_file(eps, kind, ext=None):
-    seq = {
-        "learning_curves": 1,
-        "policy_evolution": 3,
-        "q_history": 4,
-        "rewards": 5,
-    }[kind]
-    if ext is None:
-        ext = "npz" if kind in ("rewards", "q_history") else "png"
-    padded = f"eps{int(round(eps * 100)):02d}"
-    new = cliffwalking_dir() / f"{padded}_{seq}_{kind}.{ext}"
+    run = cliffwalking_dir()
+    slug = slug_from_run_dir(run)
+    new = run / artifact_name(eps, kind, slug)
     if new.exists():
         return new
+    old = run / artifact_name(eps, kind)
+    if old.exists():
+        return old
+    if ext is None:
+        ext = "npz" if kind in ("rewards", "q_history") else "png"
     return RESULTS / f"{kind}_eps{eps:g}.{ext}"
 
 

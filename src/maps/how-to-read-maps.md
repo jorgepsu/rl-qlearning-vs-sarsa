@@ -26,11 +26,14 @@ State index in `q_history` = `row * ncols + col`.
 
 Actions: `0` up, `1` right, `2` down, `3` left.
 
+NPZ files are `<map>_eps{EE}_{N}_{kind}.npz`. See `results/naming-convention.md`.
+
 ## Result directory → map file
 
 | Directory suffix | Map file |
 |---|---|
-| `_gym_cliff` | `gym_cliff.py` |
+| `_gym_cliff` | `gym_cliff.py` (CliffEnv) |
+| `_gym_cliff_gymnasium` | `gym_cliff.py` (Farama CliffWalking-v1) |
 | `_jagged_cliff12` | `jagged_cliff12.py` |
 | `_jagged_both12` | `jagged_both12.py` |
 | `_knife_edge12` | `knife_edge12.py` |

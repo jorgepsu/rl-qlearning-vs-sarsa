@@ -4,9 +4,13 @@ Directory: `results/YYYY-MM-DD_HHMMSS_<map>/`
 
 `<map>` is the module name: `gym_cliff`, `jagged_cliff12`, `jagged_both12`, `knife_edge12`.
 
+Gymnasium confidence runs (Farama `CliffWalking-v1`, not the experiment engine) use `_gym_cliff_gymnasium` instead of `_gym_cliff`.
+
 ## Filenames
 
-`eps{EE}_{N}_{kind}.npz`
+`<map>_eps{EE}_{N}_{kind}.npz`
+
+`<map>` is the same slug as the directory suffix (`gym_cliff`, `gym_cliff_gymnasium`, `jagged_cliff12`, …). Keep it in the file name so a loose npz still names its map.
 
 `EE` is ε × 100, zero-padded two digits:
 
@@ -24,7 +28,9 @@ Directory: `results/YYYY-MM-DD_HHMMSS_<map>/`
 | `5` | `rewards` | per-episode return, all seeds |
 | `6` | `reached_g` | True if that episode hit G |
 
-Example: `eps10_5_rewards.npz` is ε = 0.1 rewards.
+Example: `jagged_cliff12_eps10_5_rewards.npz` is jagged_cliff12, ε = 0.1, rewards.
+
+Gymnasium book/sweep check: `gym_cliff_gymnasium_eps10_5_rewards.npz`.
 
 ## Arrays inside every file
 
@@ -40,7 +46,7 @@ Actions: `0` up, `1` right, `2` down, `3` left. State index = `row * ncols + col
 
 ```python
 import numpy as np
-data = np.load("eps10_5_rewards.npz")
+data = np.load("jagged_cliff12_eps10_5_rewards.npz")
 sarsa = data["SARSA"]       # (50, 500)
 qlearn = data["Q-learning"]
 ```
