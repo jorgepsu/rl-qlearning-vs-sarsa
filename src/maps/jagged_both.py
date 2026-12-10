@@ -1,5 +1,7 @@
 """Jagged cliff on the top and the bottom: 7×40. S and G on the bottom row.
 
+For a 12-column version (same width as Gymnasium CliffWalking), use jagged_both12.
+
     XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
     ...XX...XXX....XXX....XX...XX..XX...X...
     ........XX............X........XX.......

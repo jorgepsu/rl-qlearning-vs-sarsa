@@ -3,45 +3,123 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from cliff_walking import ACTION_ARROWS, epsilon_greedy
+from cliff_walking import ACTION_ARROWS, first_reached_g_episode
 from grid import MOVES
 
 
-def epsilon_greedy_episode(q, epsilon, rng, env_fn, spec):
-    """One episode with the same ε-greedy policy used in training.
+def fibonacci_snapshots(n_episodes):
+    """Episode indices: 1, Fibonacci numbers ≤ n, and n."""
+    if n_episodes < 1:
+        return []
+    snaps = {1, n_episodes}
+    a, b = 1, 2
+    while a <= n_episodes:
+        snaps.add(a)
+        a, b = b, a + b
+    return sorted(snaps)
 
-    Returns path segments. A fall is drawn into the cliff cell, then a new
-    segment starts at S so the teleport is not drawn as a walk across the cliff.
-    """
-    env = env_fn()
-    state, _ = env.reset()
-    segments = []
-    current = [divmod(int(state), spec.cols)]
-    action = epsilon_greedy(q[int(state)], epsilon, rng)
-    done = False
-    while not done:
-        next_state, reward, terminated, truncated, _ = env.step(action)
-        cell = divmod(int(next_state), spec.cols)
-        if reward <= -100:
-            r, c = current[-1]
-            cliff = (
-                min(max(r + MOVES[action][0], 0), spec.rows - 1),
-                min(max(c + MOVES[action][1], 0), spec.cols - 1),
-            )
-            current.append(cliff)
-            segments.append(current)
-            current = [cell]
+
+def greedy_fingerprint(q):
+    """Per-state greedy mark as drawn: -1 = still tied, else argmax action."""
+    out = np.empty(q.shape[0], dtype=np.int8)
+    for s in range(q.shape[0]):
+        if np.allclose(q[s], q[s, 0]):
+            out[s] = -1
         else:
-            current.append(cell)
-        action = epsilon_greedy(q[int(next_state)], epsilon, rng)
-        done = terminated or truncated
-    segments.append(current)
-    env.close()
-    return segments
+            out[s] = int(np.argmax(q[s]))
+    return out
+
+
+def greedy_reaches_g(q, spec, max_steps=None):
+    """True if following argmax (breaking ties as · / no move) reaches G without cliffs."""
+    if max_steps is None:
+        max_steps = spec.rows * spec.cols * 2
+    r, c = spec.start
+    seen = set()
+    for _ in range(max_steps):
+        if (r, c) == spec.goal:
+            return True
+        if (r, c) in seen or (r, c) in spec.cliffs:
+            return False
+        seen.add((r, c))
+        state = r * spec.cols + c
+        if np.allclose(q[state], q[state, 0]):
+            return False
+        dr, dc = MOVES[int(np.argmax(q[state]))]
+        r = min(max(r + dr, 0), spec.rows - 1)
+        c = min(max(c + dc, 0), spec.cols - 1)
+    return False
+
+
+def first_greedy_reaches_g_episode(hist, spec):
+    """1-based episode when the drawn greedy policy first walks S→G."""
+    for i, q in enumerate(hist):
+        if greedy_reaches_g(q, spec):
+            return i + 1
+    return None
+
+
+def first_final_greedy_episode(hist):
+    """1-based Fibonacci episode when drawn greedy marks first match the final Q."""
+    final = greedy_fingerprint(hist[-1])
+    for ep in fibonacci_snapshots(len(hist)):
+        if np.array_equal(greedy_fingerprint(hist[ep - 1]), final):
+            return ep
+    return len(hist)
+
+
+def policy_evolution_milestones(hist, spec, reached_seed0=None):
+    """Return (end_episode, extra_snapshot_episodes).
+
+    Upper edge is the first episode whose greedy policy reaches G. Also keep the
+    first training hit of G (seed 0) when it exists. If neither ever happens,
+    fall back to the first final-greedy Fibonacci episode.
+    """
+    extras = set()
+    ends = []
+    if reached_seed0 is not None:
+        train_g = first_reached_g_episode(reached_seed0)
+        if train_g is not None:
+            extras.add(train_g)
+            ends.append(train_g)
+    policy_g = first_greedy_reaches_g_episode(hist, spec)
+    if policy_g is not None:
+        extras.add(policy_g)
+        ends.append(policy_g)
+    if ends:
+        return max(ends), extras
+    end = first_final_greedy_episode(hist)
+    return end, extras
+
+
+def trim_trailing_duplicate_policies(hist, snapshots):
+    """Drop trailing Fibonacci panels whose drawn greedy marks match the previous panel."""
+    if len(snapshots) <= 1:
+        return snapshots
+    greeds = [greedy_fingerprint(hist[min(ep, len(hist)) - 1]) for ep in snapshots]
+    last = len(snapshots) - 1
+    while last > 0 and np.array_equal(greeds[last], greeds[last - 1]):
+        last -= 1
+    return snapshots[: last + 1]
 
 
 def smooth(x, window=10):
     return np.convolve(x, np.ones(window) / window, mode="valid")
+
+
+def learning_curve_ylim(means):
+    """Y-limits tight on the curves; include 0 only when data is near 0."""
+    ymin = float(np.min(means))
+    ymax = float(np.max(means))
+    span = max(ymax - ymin, 1.0)
+    pad = max(10.0, 0.1 * span)
+    lo = ymin - pad
+    # Include 0 only when the curve actually settles near 0 (textbook cliff ~−25/−50).
+    if ymax >= -200.0:
+        hi = 0.0
+    else:
+        hi = ymax + pad
+    return lo, hi
 
 
 def plot_learning_curves(curves, title, path):
@@ -51,8 +129,7 @@ def plot_learning_curves(curves, title, path):
         mean = rewards.mean(axis=0)
         means.append(smooth(mean))
         plt.plot(means[-1], label=label)
-    lo = min(-100.0, float(np.min(means)) - 10.0)
-    plt.ylim(lo, 0)
+    plt.ylim(*learning_curve_ylim(means))
     plt.xlabel("Episode")
     plt.ylabel("Sum of rewards during episode")
     plt.title(title)
@@ -96,9 +173,38 @@ def _draw_policy(ax, q, spec):
         ax.text(col, row, mark, ha="center", va="center", fontsize=fontsize)
 
 
-def plot_policy_evolution(q_histories, path, spec, snapshots=(1, 5, 10, 25, 50, 100, 500)):
-    """Greedy action in every square after selected episodes (seed 0)."""
+def plot_policy_evolution(q_histories, path, spec, snapshots=None, reached_g=None):
+    """Greedy action in every square after selected episodes (seed 0).
+
+    Default snapshots are Fibonacci from episode 1 through the upper edge:
+    first episode whose greedy policy reaches G (and the first training hit
+    of G is force-included when it differs). If G is never reached, fall back
+    to the first final-greedy Fibonacci episode and trim trailing duplicates.
+    """
     labels = list(q_histories)
+    if snapshots is None:
+        ends = []
+        extras = set()
+        has_g_milestone = False
+        for label in labels:
+            hist = q_histories[label]
+            seed0 = None
+            if reached_g is not None and label in reached_g:
+                row = reached_g[label]
+                seed0 = row[0] if row.ndim > 1 else row
+            end, more = policy_evolution_milestones(hist, spec, seed0)
+            ends.append(min(end, len(hist)))
+            extras.update(ep for ep in more if ep <= len(hist))
+            if more:
+                has_g_milestone = True
+        end = max(ends)
+        snapshots = sorted(set(fibonacci_snapshots(end)) | extras)
+        if not has_g_milestone:
+            last_keep = 0
+            for label in labels:
+                trimmed = trim_trailing_duplicate_policies(q_histories[label], snapshots)
+                last_keep = max(last_keep, snapshots.index(trimmed[-1]))
+            snapshots = snapshots[: last_keep + 1]
     subplot_w = max(2.15, spec.cols * 0.18)
     subplot_h = max(2.15, spec.rows * 0.4)
     fig, axes = plt.subplots(len(labels), len(snapshots),
@@ -114,28 +220,6 @@ def plot_policy_evolution(q_histories, path, spec, snapshots=(1, 5, 10, 25, 50, 
             if j == 0:
                 ax.set_ylabel(label, fontsize=10)
     fig.suptitle("Greedy action per square  ·  · = still tied", fontsize=12)
-    plt.tight_layout()
-    plt.savefig(path, dpi=200)
-    plt.close()
-
-
-def plot_paths(q_tables, path, spec, env_fn, epsilon=0.0, n_rollouts=8, seed=0):
-    """Plot n_rollouts episodes using the same ε as training."""
-    fig_w = max(8.0, spec.cols * 0.35)
-    fig_h = max(2.2, spec.rows * 0.5) * len(q_tables)
-    fig, axes = plt.subplots(len(q_tables), 1, figsize=(fig_w, fig_h))
-    for ax, (label, q) in zip(np.atleast_1d(axes), q_tables.items()):
-        _paint_cliffs(ax, spec)
-        for i in range(n_rollouts):
-            rng = np.random.default_rng(seed * 1_000 + i)
-            for segment in epsilon_greedy_episode(q, epsilon, rng, env_fn, spec):
-                rows, cols = zip(*segment)
-                ax.plot(cols, rows, "-", color="tab:blue", alpha=0.45, linewidth=1.8)
-        sr, sc = spec.start
-        gr, gc = spec.goal
-        ax.text(sc, sr, "S", ha="center", va="center", fontsize=12, weight="bold")
-        ax.text(gc, gr, "G", ha="center", va="center", fontsize=12, weight="bold")
-        ax.set_title(f"{label}: {n_rollouts} episodes, ε = {epsilon:g}")
     plt.tight_layout()
     plt.savefig(path, dpi=200)
     plt.close()

@@ -10,7 +10,7 @@ Usage:
     python src/cliff_walking.py --plot-only --run-dir results/run --map knife_edge
 
     Each run writes results/<timestamp>_<map>/ and points results/latest at it.
-Filenames sort by ε (eps00, eps05, eps10, …) then by figure (1 curves, 2 paths, 3 policy).
+Filenames sort by ε (eps00, eps05, eps10, …) then by figure (1 curves, 3 policy).
 """
 
 import argparse
@@ -29,7 +29,6 @@ RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 # Sort key: epsilon (hundredths, zero-padded) then figure order.
 _ARTIFACTS = {
     "learning_curves": (1, "png"),
-    "paths": (2, "png"),
     "policy_evolution": (3, "png"),
     "q_history": (4, "npz"),
     "rewards": (5, "npz"),
@@ -233,9 +232,9 @@ def train_algorithm(algorithm, label, epsilon, args, env_fn):
     return rewards, runs[0][1], runs[0][2], reached
 
 
-def write_plots(run_dir, epsilon, curves, q_tables, q_histories, map_label, args, env_fn, grid,
+def write_plots(run_dir, epsilon, curves, q_histories, map_label, args, grid,
                 reached_g=None):
-    from plots import plot_learning_curves, plot_paths, plot_policy_evolution
+    from plots import plot_learning_curves, plot_policy_evolution
 
     np.savez(run_dir / artifact_name(epsilon, "rewards"), **curves)
     np.savez(run_dir / artifact_name(epsilon, "q_history"), **q_histories)
@@ -245,10 +244,8 @@ def write_plots(run_dir, epsilon, curves, q_tables, q_histories, map_label, args
     plot_learning_curves(curves, f"{map_label}, ε = {epsilon:g}, α = {args.alpha:g}, "
                          f"{n_seeds} seeds",
                          run_dir / artifact_name(epsilon, "learning_curves"))
-    plot_paths(q_tables, run_dir / artifact_name(epsilon, "paths"),
-               epsilon=epsilon, env_fn=env_fn, spec=grid)
     plot_policy_evolution(q_histories, run_dir / artifact_name(epsilon, "policy_evolution"),
-                          spec=grid)
+                          spec=grid, reached_g=reached_g)
 
 
 def selected_algorithms(name):
@@ -273,7 +270,9 @@ def main():
     parser.add_argument("--plot-only", action="store_true",
                         help="Rebuild PNGs from npz files in --run-dir.")
     parser.add_argument("--map", default="gym_cliff",
-                        help="maps/ module (gym_cliff, tiny_cliff, tiny_cliff4, jagged_cliff, jagged_both, knife_edge)")
+                        help="maps/ module (gym_cliff, long_cliff, tiny_cliff, tiny_cliff4, "
+                             "jagged_cliff, jagged_cliff12, jagged_both, jagged_both12, "
+                             "knife_edge, knife_edge12)")
     args = parser.parse_args()
     RESULTS_DIR.mkdir(exist_ok=True)
 
@@ -291,29 +290,30 @@ def main():
         if not epsilons:
             raise SystemExit(f"no npz files in {run_dir}")
         for epsilon in epsilons:
-            curves, q_tables, q_histories, reached = load_plot_data(run_dir, epsilon)
-            write_plots(run_dir, epsilon, curves, q_tables, q_histories,
-                        map_label, args, env_fn, grid, reached_g=reached or None)
+            curves, _q_tables, q_histories, reached = load_plot_data(run_dir, epsilon)
+            write_plots(run_dir, epsilon, curves, q_histories,
+                        map_label, args, grid, reached_g=reached or None)
         return
 
     epsilons = args.epsilons if args.epsilons is not None else [0.1]
     algos = selected_algorithms(args.algorithm)
     for epsilon in epsilons:
-        curves, q_tables, q_histories, reached_curves = {}, {}, {}, {}
+        curves, q_histories, reached_curves = {}, {}, {}
         for algorithm, label in algos:
             rewards, q, q_history, reached = train_algorithm(
                 algorithm, label, epsilon, args, env_fn)
             if args.algorithm == "both":
                 curves[label] = rewards
-                q_tables[label] = q
                 q_histories[label] = q_history
                 reached_curves[label] = reached
             else:
                 np.savez(partial_path(run_dir, epsilon, algorithm),
                          rewards=rewards, q=q, q_history=q_history, reached_g=reached)
-        if args.algorithm == "both":
-            write_plots(run_dir, epsilon, curves, q_tables, q_histories,
-                        map_label, args, env_fn, grid, reached_g=reached_curves)
+                curves[label] = rewards
+                q_histories[label] = q_history
+                reached_curves[label] = reached
+        write_plots(run_dir, epsilon, curves, q_histories,
+                    map_label, args, grid, reached_g=reached_curves)
 
 
 if __name__ == "__main__":

@@ -59,7 +59,6 @@ def cliffwalking_dir():
 def result_file(eps, kind, ext=None):
     seq = {
         "learning_curves": 1,
-        "paths": 2,
         "policy_evolution": 3,
         "q_history": 4,
         "rewards": 5,
@@ -236,7 +235,7 @@ def add_result_plots(slide, eps, note):
         Inches(0.35), Inches(1.55), width=Inches(6.7),
     )
     slide.shapes.add_picture(
-        str(result_file(eps, "paths")),
+        str(result_file(eps, "policy_evolution")),
         Inches(7.15), Inches(1.55), width=Inches(5.8),
     )
 
@@ -335,7 +334,7 @@ def main():
         Inches(0.35), Inches(1.5), width=Inches(6.5),
     )
     slide.shapes.add_picture(
-        str(result_file(0.1, "paths")),
+        str(result_file(0.1, "policy_evolution")),
         Inches(7.0), Inches(1.5), width=Inches(5.9),
     )
     add_table(
@@ -445,7 +444,7 @@ def main():
         ("SARSA is not a better learner of the optimal path. It is better while the agent is still exploring, "
          "and that advantage is exactly the cost of ε.",
          {"size": 18, "space": 10}),
-        ("Limitation: path plots are 8 episodes from seed 0’s Q-table, not the 50-seed mean. "
+        ("Limitation: policy-evolution panels are seed 0 only, not the 50-seed mean. "
          "Next: decay ε to 0 and test whether both end on the edge.",
          {"size": 15}),
     ])

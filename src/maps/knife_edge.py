@@ -1,5 +1,7 @@
 """One-cell ridge that snakes between cliffs: 5×40.
 
+For a 12-column version (same width as Gymnasium CliffWalking), use knife_edge12.
+
     XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
     XXXXXXXX.....XXX.....XXX.....XXX.....XXX
     S....XXX.XXX.XXX.XXX.XXX.XXX.XXX.XXX.XXX
